@@ -1,0 +1,71 @@
+{
+  "id": "village",
+  "name": "Village Square",
+  "description": "A small village square with a crumbling fountain at its center. The tavern looms behind you, and a dark alley yawns between two buildings on the east side.",
+  "player_spawn": [0, 0.55, 4],
+  "walkboxes": [
+    [[-7, 0, -5], [7, 0, -5], [7, 0, 6], [-7, 0, 6]]
+  ],
+  "exits": {
+    "tavern_door": "tavern"
+  },
+  "npcs": ["merchant", "guard"],
+  "hotspots": {
+    "fountain": {
+      "label": "Fountain",
+      "description": "An old stone fountain. Water trickles weakly from a weathered cherub. What the fountain forgets, nobody remembers.",
+      "model": "res://assets/models/fantasy-town/fountain-round.glb",
+      "position": [0, 0, -2],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "click_size": [2.4, 1.8, 2.4]
+    },
+    "merchant_stall": {
+      "label": "Merchant Stall",
+      "description": "A rickety stall of oddities on a cart. The skeleton merchant runs it — and he is always closing a deal.",
+      "model": "res://assets/models/fantasy-town/cart.glb",
+      "position": [3.6, 0, -1.4],
+      "rotation": [0, -40, 0],
+      "scale": [1, 1, 1],
+      "click_size": [2.6, 1.8, 2.2],
+      "character": "merchant"
+    },
+    "well": {
+      "label": "Old Well",
+      "description": "A squat stone well with a rusted winch. There is a keyhole under the rim. The old well remembers what the fountain forgets.",
+      "model": "res://assets/models/mini-dungeon/barrel.glb",
+      "position": [2.6, 0, 2.6],
+      "rotation": [0, 0, 0],
+      "scale": [1.3, 1.3, 1.3],
+      "click_size": [1.4, 1.6, 1.4]
+    },
+    "guard": {
+      "label": "Village Guard",
+      "description": "A guard leaning on his spear, watching nothing in particular. Bored out of his skull and easily distracted.",
+      "model": "res://assets/models/mini-dungeon/character-human.glb",
+      "position": [-3, 0, 2.4],
+      "rotation": [0, 45, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1, 2, 1],
+      "character": "guard"
+    },
+    "alley": {
+      "label": "Dark Alley",
+      "description": "A narrow alley between two buildings. The light gives up a few steps in — whatever is deeper in stays hidden.",
+      "model": "res://assets/models/fantasy-town/fence-gate.glb",
+      "position": [6.2, 0, 4.6],
+      "rotation": [0, -90, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1.6, 2.6, 1.4]
+    },
+    "tavern_door": {
+      "label": "Back to Tavern",
+      "description": "The heavy door of The Rusty Anchor.",
+      "model": "res://assets/models/mini-dungeon/gate.glb",
+      "position": [-6.2, 0, 0],
+      "rotation": [0, 90, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1.2, 2.6, 1.4]
+    }
+  }
+}

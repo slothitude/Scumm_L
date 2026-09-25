@@ -1,0 +1,71 @@
+{
+  "id": "tavern",
+  "name": "The Rusty Anchor Tavern",
+  "description": "A dimly lit tavern. The smell of stale ale and wood smoke fills the air. Shadows dance across the stone walls.",
+  "player_spawn": [0, 0.55, 3.0],
+  "walkboxes": [
+    [[-7, 0, -5], [7, 0, -5], [7, 0, 5], [-7, 0, 5]]
+  ],
+  "exits": {
+    "door_back": "village"
+  },
+  "npcs": ["stranger", "innkeeper"],
+  "hotspots": {
+    "bar_counter": {
+      "label": "Bar Counter",
+      "description": "A long oak bar, stained with years of spilled drinks. The innkeeper polishes tankards behind it.",
+      "model": "res://assets/models/mini-dungeon/barrel.glb",
+      "position": [-3, 0, -3.5],
+      "rotation": [0, 0, 0],
+      "scale": [3, 1, 1],
+      "click_size": [6, 1.6, 1.6]
+    },
+    "door_back": {
+      "label": "Door to Village",
+      "description": "A heavy wooden door leading outside to the village square.",
+      "model": "res://assets/models/mini-dungeon/gate.glb",
+      "position": [5.8, 0, 0],
+      "rotation": [0, 90, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1.2, 2.6, 1.4]
+    },
+    "fireplace": {
+      "label": "Fireplace",
+      "description": "A crackling fire casts dancing shadows on the stone wall. Candles flicker on the mantle.",
+      "model": "res://assets/models/graveyard-kit/candle-multiple.glb",
+      "position": [3.2, 0.2, -3.8],
+      "rotation": [0, 0, 0],
+      "scale": [1.5, 1.5, 1.5],
+      "click_size": [1.6, 2, 1.2]
+    },
+    "keg": {
+      "label": "Old Keg",
+      "description": "A low keg of house ale, half-drained. Something metallic glints beneath the stale beer dregs.",
+      "model": "res://assets/models/pirate-kit/barrel.glb",
+      "position": [2.8, 0, -3.2],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1.2, 1.4, 1.2]
+    },
+    "mysterious_stranger": {
+      "label": "Mysterious Stranger",
+      "description": "A cloaked figure sitting alone in the corner, nursing a drink. His hood never shifts far enough to show a face — and he speaks only in riddles.",
+      "model": "res://assets/models/mini-dungeon/character-orc.glb",
+      "position": [2, 0, 1],
+      "rotation": [0, -30, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1, 2, 1],
+      "character": "stranger"
+    },
+    "innkeeper": {
+      "label": "Innkeeper",
+      "description": "The burly innkeeper polishes a tankard behind the bar. He seems to know everyone who comes through.",
+      "model": "res://assets/models/mini-dungeon/character-human.glb",
+      "position": [-3, 0, -2.2],
+      "rotation": [0, 180, 0],
+      "scale": [1, 1, 1],
+      "click_size": [1, 2, 1],
+      "character": "innkeeper"
+    }
+  }
+}

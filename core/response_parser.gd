@@ -94,10 +94,42 @@ func _normalize_response(data: Dictionary, raw_text: String) -> Dictionary:
 	else:
 		sc["new_room"] = null
 
+	# Normalize Game Master fields (Phase 4)
+	data["scripts"] = _normalize_scripts(data)
+	data["npc_dialog"] = _normalize_npc_dialog(data)
+
 	# Normalize image_requests
 	data["image_requests"] = _normalize_image_requests(data)
 
 	return data
+
+
+## script fragments: array of non-empty strings only.
+## (Vocabulary validation happens later, in ScriptVocabulary.)
+func _normalize_scripts(data: Dictionary) -> Array:
+	var scripts: Array = _ensure_string_array(data, "scripts")
+	var valid: Array = []
+	for frag in scripts:
+		var command: String = str(frag).strip_edges()
+		if command != "":
+			valid.append(command)
+	return valid
+
+
+## npc_dialog: array of {speaker: String, text: String} — drop anything else.
+func _normalize_npc_dialog(data: Dictionary) -> Array:
+	if not data.has("npc_dialog") or data.npc_dialog is not Array:
+		return []
+	var valid: Array = []
+	for entry in data.npc_dialog:
+		if entry is not Dictionary:
+			continue
+		var speaker := str(entry.get("speaker", "")).strip_edges()
+		var text := str(entry.get("text", "")).strip_edges()
+		if speaker == "" or text == "":
+			continue
+		valid.append({"speaker": speaker, "text": text})
+	return valid
 
 
 func _ensure_dict(parent: Dictionary, key: String) -> Dictionary:
@@ -119,6 +151,8 @@ func _ensure_string_array(parent: Dictionary, key: String) -> Array:
 func _make_narration_only(text: String) -> Dictionary:
 	return {
 		"narration": text,
+		"scripts": [],
+		"npc_dialog": [],
 		"state_changes": {
 			"flags": {},
 			"inventory_add": [],

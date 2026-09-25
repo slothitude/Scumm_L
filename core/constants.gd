@@ -31,6 +31,14 @@ const IMAGE_SERVICE_URL: String = "http://100.84.161.63:8010"
 const IMAGE_CACHE_DIR: String = "user://image_cache"
 const IMAGE_GENERATION_TIMEOUT: float = 300.0
 
+# --- TTS Service (Kokoro on Lappy, port 8011) ---
+# Tailnet address is http://100.123.86.14:8011 — switch to it when Tailscale is
+# up on Rog; the LAN address below is verified reachable from Rog.
+const TTS_SERVICE_URL: String = "http://192.168.0.33:8011"
+const TTS_TIMEOUT: float = 60.0
+const TTS_DEFAULT_VOICE: String = "af_heart"
+const TTS_ENABLED: bool = true
+
 # --- Asset Paths ---
 const ASSETS_MODELS: String = "res://assets/models/"
 

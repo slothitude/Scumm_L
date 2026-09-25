@@ -17,13 +17,16 @@ var game_state: Node
 var llm_client: Node
 var prompt_builder: Node
 var response_parser: Node
+var game_master: RefCounted
 var room_renderer: Node
 var image_client: Node
+var tts_client: Node
 var _ui_icons: RefCounted
 
 # UI references
 var root_control: Control
 var room_title: Label
+var sentence_line: Label  # classic SCUMM "USE KEY ON DOOR" feedback
 var room_area_host: Control  # Container that holds the SubViewportContainer
 var narration_box: RichTextLabel
 var input_field: LineEdit
@@ -32,14 +35,22 @@ var status_label: Label
 var inventory_label: Label
 
 # New UI references (image integration)
-var verb_bar: HBoxContainer
-var inventory_bar: HBoxContainer
 var portrait_panel: TextureRect
 var closeup_overlay: PanelContainer
 var room_bg_texture: TextureRect
 
+# Phase 3: touch UI modules (RefCounted — logic lives outside the tree)
+var verb_coin: RefCounted
+var event_system: RefCounted
+var inventory_ui: RefCounted
+var active_item: String = ""  # inventory item armed for the next verb
+
+# Phase 7: the game's content + puzzle scripting ("The Rusty Key")
+var game_data: RefCounted
+
 # Known image IDs (to avoid re-requesting)
 var _known_image_ids: Array[String] = []
+var _typing_tween: Tween
 
 
 func _ready() -> void:
@@ -71,8 +82,37 @@ func _ready() -> void:
 	image_client.set_script(load("res://core/image_client.gd"))
 	add_child(image_client)
 
+	tts_client = Node.new()
+	tts_client.name = "TTSClient"
+	tts_client.set_script(load("res://core/tts_client.gd"))
+	add_child(tts_client)
+
 	_ui_icons = RefCounted.new()
 	_ui_icons.set_script(load("res://core/ui_icons.gd"))
+
+	# Phase 4: the Game Master owns the LLM interaction loop
+	game_master = RefCounted.new()
+	game_master.set_script(load("res://scripts/game_master.gd"))
+
+	# Phase 3: touch UI modules (RefCounted — build Controls, parented under root)
+	verb_coin = RefCounted.new()
+	verb_coin.set_script(load("res://scripts/verb_coin.gd"))
+
+	event_system = RefCounted.new()
+	event_system.set_script(load("res://scripts/event_system.gd"))
+
+	inventory_ui = RefCounted.new()
+	inventory_ui.set_script(load("res://scripts/inventory_ui.gd"))
+
+	# Phase 7: load the world — rooms, cast, items, puzzle handlers. The
+	# engine handles everything from here (verb clicks -> event system ->
+	# scripted puzzles or LLM -> state changes -> room transitions).
+	game_data = RefCounted.new()
+	game_data.set_script(load("res://scripts/game_data.gd"))
+	if not game_data.load_all(game_state, event_system, game_master, tts_client):
+		push_warning("[Game] data/ world files missing or malformed — built-in test world active")
+	game_data.narration_line.connect(_on_game_narration)
+	game_data.room_mutated.connect(_on_room_mutated)
 
 	_build_ui()
 	_wire_signals()
@@ -130,9 +170,9 @@ func _build_ui() -> void:
 	room_area_host.anchor_right = 1.0
 	room_area_host.anchor_bottom = 1.0
 	room_area_host.offset_left = 40
-	room_area_host.offset_top = 55
+	room_area_host.offset_top = 88  # below the sentence line
 	room_area_host.offset_right = -40
-	room_area_host.offset_bottom = -280  # Make room for verb bar + inventory bar
+	room_area_host.offset_bottom = -240  # above the inventory panel
 	# Dark background behind 3D viewport
 	var room_bg := ColorRect.new()
 	room_bg.name = "RoomBG"
@@ -152,38 +192,29 @@ func _build_ui() -> void:
 
 	root_control.add_child(room_area_host)
 
-	# --- Verb action bar (icon toolbar) ---
-	verb_bar = HBoxContainer.new()
-	verb_bar.name = "VerbBar"
-	verb_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	verb_bar.anchor_left = 0.0
-	verb_bar.anchor_right = 1.0
-	verb_bar.anchor_top = 1.0
-	verb_bar.anchor_bottom = 1.0
-	verb_bar.offset_left = 40
-	verb_bar.offset_top = -230
-	verb_bar.offset_right = -40
-	verb_bar.offset_bottom = -200
-	verb_bar.add_theme_constant_override("separation", 8)
-	_build_verb_bar()
-	root_control.add_child(verb_bar)
+	# --- Sentence line (classic SCUMM "USE KEY ON DOOR" feedback) ---
+	sentence_line = Label.new()
+	sentence_line.name = "SentenceLine"
+	sentence_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sentence_line.add_theme_font_size_override("font_size", 20)
+	sentence_line.add_theme_color_override("font_color", GameConsts.COLOR_ACCENT)
+	sentence_line.anchor_left = 0.0
+	sentence_line.anchor_right = 1.0
+	sentence_line.offset_left = 40
+	sentence_line.offset_right = -40
+	sentence_line.offset_top = 54
+	sentence_line.offset_bottom = 84
+	sentence_line.text = ""
+	root_control.add_child(sentence_line)
 
-	# --- Inventory bar (icon slots) ---
-	inventory_bar = HBoxContainer.new()
-	inventory_bar.name = "InventoryBar"
-	inventory_bar.alignment = BoxContainer.ALIGNMENT_BEGIN
-	inventory_bar.anchor_left = 0.0
-	verb_bar.anchor_top = 1.0
-	inventory_bar.anchor_left = 0.0
-	inventory_bar.anchor_right = 1.0
-	inventory_bar.anchor_top = 1.0
-	inventory_bar.anchor_bottom = 1.0
-	inventory_bar.offset_left = 40
-	inventory_bar.offset_top = -195
-	inventory_bar.offset_right = -40
-	inventory_bar.offset_bottom = -160
-	inventory_bar.add_theme_constant_override("separation", 4)
-	root_control.add_child(inventory_bar)
+	# --- Inventory panel (bottom dock, Phase 3) ---
+	var inv_panel: PanelContainer = inventory_ui.build()
+	inv_panel.offset_left = 20
+	inv_panel.offset_right = -20
+	inv_panel.offset_top = -232
+	inv_panel.offset_bottom = -160
+	root_control.add_child(inv_panel)
+	inventory_ui.refresh(game_state.inventory)
 
 	# --- Portrait panel (NPC portrait in narration area) ---
 	portrait_panel = TextureRect.new()
@@ -307,26 +338,7 @@ func _build_ui() -> void:
 
 
 func _build_verb_bar() -> void:
-	var verbs := [
-		{"verb": "examine", "label": "Look", "icon": _ui_icons.get_verb_icon("examine")},
-		{"verb": "talk", "label": "Talk", "icon": _ui_icons.get_verb_icon("talk")},
-		{"verb": "use", "label": "Use", "icon": _ui_icons.get_verb_icon("use")},
-		{"verb": "take", "label": "Take", "icon": _ui_icons.get_verb_icon("take")},
-		{"verb": "go", "label": "Go", "icon": _ui_icons.get_verb_icon("go")},
-	]
-	for v in verbs:
-		var btn := Button.new()
-		btn.name = "Verb_%s" % v.verb
-		btn.text = v.label
-		btn.tooltip_text = v.label
-		btn.custom_minimum_size = Vector2(60, 0)
-		# Load icon texture
-		var tex := load(v.icon) if ResourceLoader.exists(v.icon) else null
-		if tex:
-			btn.icon = tex
-			btn.flat = true
-		btn.pressed.connect(_on_verb_pressed.bind(v.verb))
-		verb_bar.add_child(btn)
+	pass  # superseded by the Phase 3 verb coin — kept as a no-op for compatibility
 
 
 # ============================================================
@@ -337,8 +349,10 @@ func _wire_signals() -> void:
 	send_button.pressed.connect(_on_send_pressed)
 	input_field.text_submitted.connect(_on_text_submitted)
 
-	llm_client.response_received.connect(_on_llm_response)
-	llm_client.request_failed.connect(_on_llm_failed)
+	# Phase 4: verb+object flows through the Game Master, not straight to the LLM
+	game_master.setup(llm_client, response_parser, prompt_builder, game_state)
+	game_master.interaction_completed.connect(_on_gm_interaction_completed)
+	game_master.interaction_failed.connect(_on_gm_failed)
 	llm_client.request_status.connect(_on_llm_status)
 
 	room_renderer.hotspot_clicked.connect(_on_hotspot_clicked)
@@ -349,6 +363,14 @@ func _wire_signals() -> void:
 	# Image client signals
 	image_client.image_received.connect(_on_image_received)
 	image_client.image_failed.connect(_on_image_failed)
+
+	# TTS client signals
+	tts_client.voice_complete.connect(_on_voice_complete)
+
+	# Phase 3: verb coin → event system → (unscripted) Game Master
+	verb_coin.verb_selected.connect(_on_verb_selected)
+	event_system.unhandled_event.connect(_on_unhandled_event)
+	inventory_ui.item_selected.connect(_on_inventory_item_selected)
 
 	# Closeup dismiss button
 	var dismiss_btn = closeup_overlay.get_node("CloseupVBox/CloseupDismiss")
@@ -365,6 +387,26 @@ func _show_room(room_id: String) -> void:
 		narration_box.append_text("[color=red]Error: Room '%s' not found.[/color]\n" % room_id)
 		return
 
+	_build_room_view(room_id, room)
+
+	# Show room description on first visit
+	if not game_state.has_flag("visited_%s" % room_id):
+		narration_box.append_text("[i]%s[/i]\n\n" % room.get("description", ""))
+		game_state.set_flag("visited_%s" % room_id, true)
+	else:
+		narration_box.append_text("[i]You return to %s.[/i]\n" % room.get("name", ""))
+
+
+## Rebuild just the 3D view of the current room — no intro narration. Used
+## when puzzle scripting mutates the room (a revealed hidden door).
+func _rebuild_room_view() -> void:
+	var room: Dictionary = game_state.get_room_data()
+	if room.is_empty():
+		return
+	_build_room_view(game_state.current_room, room)
+
+
+func _build_room_view(room_id: String, room: Dictionary) -> void:
 	room_title.text = room.get("name", "Unknown")
 
 	# Clear previous room viewport
@@ -377,13 +419,6 @@ func _show_room(room_id: String) -> void:
 	viewport_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	room_area_host.add_child(viewport_container)
 
-	# Show room description on first visit
-	if not game_state.has_flag("visited_%s" % room_id):
-		narration_box.append_text("[i]%s[/i]\n\n" % room.get("description", ""))
-		game_state.set_flag("visited_%s" % room_id, true)
-	else:
-		narration_box.append_text("[i]You return to %s.[/i]\n" % room.get("name", ""))
-
 
 # ============================================================
 # Player Input Handling
@@ -393,19 +428,71 @@ func _on_hotspot_clicked(hotspot_id: String) -> void:
 	if llm_client.is_busy():
 		return
 
-	var hotspot: Dictionary = game_state.get_hotspot_data(hotspot_id)
-	var label: String = hotspot.get("label", hotspot_id) if not hotspot.is_empty() else hotspot_id
-
-	narration_box.append_text("\n[color=aqua]> Examining [b]%s[/b]...[/color]\n" % label)
-	game_state.add_to_history("user", "I examine the %s." % label)
-
-	var messages: Array = prompt_builder.build_messages("examine", hotspot_id, game_state)
-	llm_client.send_prompt(messages)
+	# Touch-first: open the verb coin centered on the object's room area.
+	# No per-hotspot screen position comes from the renderer, so the coin
+	# centers on the room view itself.
+	var center: Vector2 = room_area_host.get_global_position() + room_area_host.size * 0.5
+	verb_coin.open(hotspot_id, center, root_control)
+	sentence_line.text = _display_name(hotspot_id).to_upper()
 
 
-func _on_verb_pressed(verb: String) -> void:
-	input_field.text = verb + " "
-	input_field.grab_focus()
+func _on_verb_selected(verb: String, object_id: String) -> void:
+	var item := active_item if verb == "use" else ""
+	sentence_line.text = _build_sentence(verb, object_id, item)
+	game_state.add_to_history("user", sentence_line.text.to_lower())
+
+	# Law #4: the coin emitted an intent — the event system routes it.
+	event_system.trigger(object_id, verb, item)
+
+	active_item = ""
+	inventory_ui.clear_active()
+
+
+func _on_inventory_item_selected(item: String) -> void:
+	active_item = item
+	sentence_line.text = "USE %s ..." % item.to_upper().replace("_", " ")
+
+
+## No scripted handler claimed the verb — hand the intent to the Game Master
+## so the LLM narrates it (Phase 4 integration point).
+func _on_unhandled_event(object_id: String, event: String, _item: String) -> void:
+	if llm_client.is_busy():
+		return
+	narration_box.append_text("\n[color=aqua]> %s[/color]\n" % sentence_line.text)
+	game_master.process_interaction(_verb_to_action(event), object_id, {
+		"verb_label": event.capitalize(),
+		"target_label": _display_name(object_id),
+	})
+
+
+func _verb_to_action(verb: String) -> String:
+	match verb:
+		"look":
+			return "examine"
+		_:
+			return verb
+
+
+func _build_sentence(verb: String, object_id: String, item: String) -> String:
+	var obj_name := _display_name(object_id).to_upper()
+	if verb == "use" and item != "":
+		return "USE %s ON %s" % [item.to_upper().replace("_", " "), obj_name]
+	var verb_text := verb.to_upper()
+	match verb:
+		"look":
+			verb_text = "LOOK AT"
+		"talk":
+			verb_text = "TALK TO"
+		"go":
+			verb_text = "GO TO"
+	return "%s %s" % [verb_text, obj_name]
+
+
+func _display_name(object_id: String) -> String:
+	var hotspot: Dictionary = game_state.get_hotspot_data(object_id)
+	if not hotspot.is_empty() and hotspot.has("label"):
+		return str(hotspot.label)
+	return object_id.replace("_", " ")
 
 
 func _on_send_pressed() -> void:
@@ -429,8 +516,7 @@ func _submit_action(text: String) -> void:
 	game_state.add_to_history("user", text)
 
 	var action: Dictionary = _parse_action(text)
-	var messages: Array = prompt_builder.build_messages(action["action"], action["target"], game_state)
-	llm_client.send_prompt(messages)
+	game_master.process_interaction(action["action"], action["target"], {"raw_input": text})
 
 
 func _parse_action(text: String) -> Dictionary:
@@ -474,39 +560,104 @@ func _parse_action(text: String) -> Dictionary:
 # LLM Response Handling
 # ============================================================
 
-func _on_llm_response(raw_text: String) -> void:
-	var parsed: Dictionary = response_parser.parse_response(raw_text)
+## Phase 4: the Game Master has parsed, validated, and applied everything.
+## This handler only displays the result (and logs the validated scripts —
+## their execution engine arrives with Phase 2's integration).
+## Phase 5: every segment is voiced — dialog through its cast voice, narration
+## through the narrator — with a typing effect synced to the audio duration.
+func _on_gm_interaction_completed(result: Dictionary) -> void:
+	var segments := _build_voice_segments(result)
+	if not segments.is_empty():
+		_speak_segments(segments)  # fire-and-forget coroutine — input stays live
 
-	# Display narration
-	var narration: String = parsed.get("narration", raw_text)
-	narration_box.append_text("\n%s\n" % narration)
-	game_state.add_to_history("assistant", narration)
+	# Validated script fragments — logged for now
+	for frag in result.get("scripts", []):
+		print("[GameMaster] script: %s" % frag)
 
-	# Apply validated state changes immediately (don't wait for images)
-	var changes: Dictionary = parsed.get("state_changes", {})
-
-	# Validate room transition before applying
-	var new_room = changes.get("new_room")
-	if new_room != null and new_room != "":
-		if game_state.rooms.has(new_room):
-			game_state.apply_llm_changes(changes)
-		else:
-			# LLM hallucinated a room — skip room change, apply rest
+	# Hallucinated locations get a player-facing note
+	for rej in result.get("rejected_changes", []):
+		var change = rej.get("change", {})
+		if change is Dictionary and change.has("room"):
 			narration_box.append_text("[color=yellow](Unknown location mentioned — staying here.)[/color]\n")
-			changes["new_room"] = null
-			game_state.apply_llm_changes(changes)
-	else:
-		game_state.apply_llm_changes(changes)
 
 	# Dispatch image requests (fire-and-forget)
-	var image_requests: Array = parsed.get("image_requests", [])
-	for req in image_requests:
+	for req in result.get("image_requests", []):
 		_dispatch_image_request(req)
 
 	# Re-enable input
 	input_field.editable = true
 	send_button.disabled = false
 	input_field.grab_focus()
+
+
+func _on_gm_failed(error: String) -> void:
+	narration_box.append_text("\n[color=red]Error: %s[/color]\n" % error)
+	input_field.editable = true
+	send_button.disabled = false
+
+
+# ============================================================
+# TTS / Voice (Phase 5)
+# ============================================================
+
+## Narration first (narrator voice), then each npc_dialog line in its cast
+## voice. Unknown speakers fall back to the narrator entry in voicecast.json.
+func _build_voice_segments(result: Dictionary) -> Array:
+	var segments: Array = []
+	var narration := str(result.get("narration", "")).strip_edges()
+	if narration != "":
+		segments.append({"speaker": "narrator", "text": narration, "bbcode": "\n%s\n" % narration})
+	for line in result.get("npc_dialog", []):
+		if line is not Dictionary:
+			continue
+		var speaker := str(line.get("speaker", "?"))
+		var text := str(line.get("text", "")).strip_edges()
+		if text == "":
+			continue
+		segments.append({
+			"speaker": speaker,
+			"text": text,
+			"bbcode": "[color=orange]%s:[/color] \"%s\"\n" % [speaker, text],
+		})
+	return segments
+
+
+## Speak every segment in order. Each line is appended only once its audio is
+## ready, so the typing reveal can run in sync with playback. If the TTS
+## service is down the line is appended instantly instead — text never stalls.
+func _speak_segments(segments: Array) -> void:
+	for seg in segments:
+		var text: String = seg["text"]
+		var speaker: String = seg["speaker"]
+		var voice: String = tts_client.voice_for(speaker)
+		var result: Dictionary = await tts_client.synthesize(text, voice)
+		if result.is_empty():
+			# Service down / failed — text-only fallback, show instantly.
+			narration_box.append_text(seg["bbcode"])
+			continue
+		var base := narration_box.get_total_character_count()
+		narration_box.append_text(seg["bbcode"])
+		var target := narration_box.get_total_character_count()
+		narration_box.visible_characters = base  # hidden until the audio starts
+		_start_typing(base, target, float(result["duration_ms"]))
+		await tts_client.play_voice(text, voice)  # cache hit — starts immediately
+	narration_box.visible_characters = -1
+
+
+func _start_typing(base: int, target: int, duration_ms: float) -> void:
+	if _typing_tween:
+		_typing_tween.kill()
+		_typing_tween = null
+	if duration_ms <= 0.0 or target <= base:
+		narration_box.visible_characters = -1
+		return
+	_typing_tween = create_tween()
+	_typing_tween.tween_property(narration_box, "visible_characters", float(target), duration_ms / 1000.0).from(float(base))
+
+
+## Lip-sync (Phase 6) consumes word_timings here; for now guarantee full reveal.
+func _on_voice_complete(_word_timings: Array) -> void:
+	narration_box.visible_characters = -1
 
 
 func _dispatch_image_request(req: Dictionary) -> void:
@@ -534,7 +685,7 @@ func _on_image_received(img_id: String, img_type: String, texture: Texture2D) ->
 
 	match img_type:
 		"icon":
-			_update_inventory_bar()
+			inventory_ui.refresh(game_state.inventory)
 		"portrait":
 			_show_portrait(img_id, texture)
 		"dialogue_frame":
@@ -546,9 +697,9 @@ func _on_image_received(img_id: String, img_type: String, texture: Texture2D) ->
 		"closeup":
 			_show_closeup(texture)
 		"pixelate":
-			_update_inventory_bar()
+			inventory_ui.refresh(game_state.inventory)
 		"cursor":
-			_update_inventory_bar()
+			inventory_ui.refresh(game_state.inventory)
 		"silhouette":
 			_show_portrait(img_id, texture)
 		"alpha":
@@ -619,65 +770,11 @@ func _show_closeup(texture: Texture2D) -> void:
 	closeup_overlay.visible = true
 
 
-func _update_inventory_bar() -> void:
-	# Clear existing inventory icons
-	for child in inventory_bar.get_children():
-		child.queue_free()
-
-	if game_state.inventory.is_empty():
-		var empty_label := Label.new()
-		empty_label.text = "  (no items)"
-		empty_label.add_theme_font_size_override("font_size", 12)
-		empty_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.4))
-		inventory_bar.add_child(empty_label)
-		return
-
-	for item in game_state.inventory:
-		var slot := TextureRect.new()
-		slot.name = "InvSlot_%s" % item
-		slot.custom_minimum_size = Vector2(32, 32)
-		slot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		slot.tooltip_text = item
-
-		# Try to load cached icon texture
-		if image_client and image_client._cache:
-			var tex: Texture2D = image_client._cache.get_cached_texture(item, "icon")
-			if tex:
-				slot.texture = tex
-			else:
-				slot.texture = load(_ui_icons.ICON_ADD) if ResourceLoader.exists(_ui_icons.ICON_ADD) else null
-
-		slot.gui_input.connect(func(event):
-			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				input_field.text = "use " + item + " "
-				input_field.grab_focus()
-		)
-		inventory_bar.add_child(slot)
-
-		# Item name label below icon
-		var name_label := Label.new()
-		name_label.text = item
-		name_label.add_theme_font_size_override("font_size", 10)
-		name_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.5))
-		var label_vbox := VBoxContainer.new()
-		label_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		# Swap: remove slot from inventory_bar, reparent into vbox
-		inventory_bar.remove_child(slot)
-		label_vbox.add_child(slot)
-		label_vbox.add_child(name_label)
-		inventory_bar.add_child(label_vbox)
 
 
 # ============================================================
-# LLM Status/Error Handlers
+# LLM Status Handlers
 # ============================================================
-
-func _on_llm_failed(error: String) -> void:
-	narration_box.append_text("\n[color=red]Error: %s[/color]\n" % error)
-	input_field.editable = true
-	send_button.disabled = false
-
 
 func _on_llm_status(status: String) -> void:
 	status_label.text = status
@@ -694,9 +791,22 @@ func _on_room_changed(room_id: String) -> void:
 	_show_room(room_id)
 
 
+## Canned lines from the puzzle scripting — the demo mechanics' own voice,
+## shown even when the LLM is out of the loop.
+func _on_game_narration(text: String) -> void:
+	narration_box.append_text("[color=#c8b490]%s[/color]\n" % text)
+
+
+## Puzzle scripting mutated the current room (e.g. the alley revealed its
+## hidden door) — refresh the 3D view so the change is visible.
+func _on_room_mutated(room_id: String) -> void:
+	if room_id == game_state.current_room:
+		_rebuild_room_view()
+
+
 func _on_inventory_changed(item: String, added: bool) -> void:
 	_update_inventory_display()
-	_update_inventory_bar()
+	inventory_ui.refresh(game_state.inventory)
 	if added:
 		narration_box.append_text("[color=green]  Acquired: %s[/color]\n" % item)
 	else:

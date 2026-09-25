@@ -1,0 +1,8 @@
+{
+  "narrator": {"voice": "af_heart", "description": "warm female narrator"},
+  "innkeeper": {"voice": "am_onyx", "description": "deep male, friendly"},
+  "merchant": {"voice": "am_puck", "description": "young male, eager"},
+  "stranger": {"voice": "am_adam", "description": "neutral male, mysterious"},
+  "guard": {"voice": "am_michael", "description": "casual male, bored"},
+  "player": {"voice": "am_michael", "description": "casual male protagonist"}
+}

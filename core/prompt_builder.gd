@@ -55,6 +55,87 @@ IMAGE REQUESTS — include an "image_requests" array when visuals should be gene
 - Only request an image if it hasn't been requested before for that id
 - Omit "image_requests" entirely if no new visuals are needed"""
 
+# --- Phase 4: Game Master prompt (script fragments + NPC dialog) ---
+
+const GM_MAX_INTERACTIONS := 3  # user->assistant pairs of context sent to the LLM
+
+## %s is filled with ScriptVocabulary.get_vocabulary_prompt() at runtime
+## (consts can't call methods).
+const GM_SYSTEM_PROMPT := """You are the Game Master of a point-and-click adventure. Respond ONLY with valid JSON.
+
+RULES:
+- Respond with a single JSON object and NOTHING else — no markdown, no code fences, no explanation before or after it.
+- Narrate vividly but concisely (2-4 sentences).
+- Reward player creativity and lateral thinking; stay consistent with previously established facts.
+- Never break the fourth wall or mention being an AI.
+- You control the world through "scripts" and "state_changes" (below).
+
+SCRIPT VOCABULARY — every entry in "scripts" MUST be one of these commands, spelled exactly:
+%s
+
+RESPONSE FORMAT — one JSON object:
+{
+  "narration": "Your vivid description of what happens",
+  "scripts": ["walk_to door", "play_sound creak", "set_flag door_open true"],
+  "npc_dialog": [{"speaker": "innkeeper", "text": "Welcome, stranger."}],
+  "state_changes": {
+    "flags": {"flag_name": true},
+    "inventory_add": ["item_name"],
+    "inventory_remove": ["item_name"],
+    "new_room": null,
+    "npc_updates": {"npc_name": {"mood": "friendly"}}
+  },
+  "image_requests": []
+}
+
+FIELD RULES:
+- narration: what the player perceives right now.
+- scripts: world actions in execution order. Use ONLY the vocabulary above — the engine silently discards unknown commands. Omit the array if nothing needs to happen.
+- npc_dialog: what NPCs say in response. "speaker" must be an NPC present in the current room. Omit the array if nobody speaks.
+- state_changes: only what actually changed during this action. Empty objects/arrays and null for new_room otherwise. new_room must be an existing room ID from the world state.
+- image_requests: visual generation requests as [{"type", "id", "prompt", "size"}]. Types: icon(64), alpha(64), background(1280 — required on first room visit), portrait(256), closeup(512), atmosphere(1280), pixelate(64, extra "pixel_size": 8), cursor(32), dialogue_frame(256, extra "name"), silhouette(256), tile(256). Prompts are 3-8 words, subject and appearance only — no style, lighting, or composition. Never request an ID already listed in the world state. Omit the array if no new visuals are needed."""
+
+var _vocabulary: RefCounted
+
+
+## The Game Master system prompt: role law + script vocabulary + strict JSON contract.
+func get_gm_system_prompt() -> String:
+	if _vocabulary == null:
+		_vocabulary = RefCounted.new()
+		_vocabulary.set_script(load("res://scripts/script_vocabulary.gd"))
+	return GM_SYSTEM_PROMPT % _vocabulary.get_vocabulary_prompt()
+
+
+## Game Master message array: GM system prompt + world state + the last
+## GM_MAX_INTERACTIONS interactions + the current action.
+func build_gm_messages(verb: String, object_id: String, game_state: Node) -> Array:
+	var messages: Array = []
+	messages.append({"role": "system", "content": get_gm_system_prompt()})
+	messages.append({"role": "system", "content": _build_world_context(game_state)})
+
+	for msg in _get_recent_interactions(game_state, GM_MAX_INTERACTIONS):
+		messages.append(msg)
+
+	messages.append({"role": "user", "content": _build_action_message(verb, object_id, game_state)})
+	return messages
+
+
+## The last `max_interactions` complete player turns (user + what the GM answered).
+func _get_recent_interactions(game_state: Node, max_interactions: int) -> Array:
+	var history: Array = game_state.action_history
+	var user_turns := 0
+	var start := history.size()
+	for i in range(history.size() - 1, -1, -1):
+		if history[i].get("role", "") == "user":
+			user_turns += 1
+			start = i
+			if user_turns >= max_interactions:
+				break
+	var recent: Array = []
+	for i in range(start, history.size()):
+		recent.append(history[i])
+	return recent
+
 
 func build_messages(action: String, target: String, game_state: Node) -> Array:
 	var messages: Array = []
@@ -95,7 +176,12 @@ func _build_world_context(game_state: Node) -> String:
 		labels.append(hotspots[key].get("label", key))
 	context += ", ".join(labels) + "\n"
 
-	# NPC states
+	# NPCs present in the room (legal speakers for npc_dialog)
+	var present_npcs: Array = room.get("npcs", [])
+	if present_npcs.size() > 0:
+		context += "NPCs Present: %s\n" % str(present_npcs)
+
+	# NPC states (moods, dispositions)
 	if game_state.npc_states.size() > 0:
 		context += "NPC States: %s\n" % str(game_state.npc_states)
 

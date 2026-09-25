@@ -1,0 +1,17 @@
+{
+  "rusty_key": {
+    "label": "Rusty Key",
+    "icon": "key",
+    "description": "A small iron key gone orange with rust. It smells faintly of stale ale."
+  },
+  "coin": {
+    "label": "Old Coin",
+    "icon": "coin",
+    "description": "A tarnished coin drawn up from the well. Someone has bitten it — hard."
+  },
+  "lantern": {
+    "label": "Old Lantern",
+    "icon": "lantern",
+    "description": "A brass lantern with fresh oil in it. The merchant threw it in for free."
+  }
+}

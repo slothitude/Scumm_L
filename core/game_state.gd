@@ -4,6 +4,9 @@
 
 extends Node
 
+## Legal top-level keys of a state-change proposal (apply_state_changes).
+const CHANGE_KEYS := ["flag", "item", "npc", "room"]
+
 signal room_changed(room_id: String)
 signal inventory_changed(item: String, added: bool)
 signal flag_set(flag_name: String, value: Variant)
@@ -227,6 +230,105 @@ func apply_llm_changes(changes: Dictionary) -> void:
 				for prop in changes.npc_updates[npc_name]:
 					npc_states[npc_name][prop] = changes.npc_updates[npc_name][prop]
 					npc_state_changed.emit(npc_name, prop, changes.npc_updates[npc_name][prop])
+
+
+## --- Phase 4: validated application of LLM-proposed state changes ---
+## Schema — one change per entry, exactly one kind key:
+##   {"flag": <name>, "value": <variant>}
+##   {"item": <item_id>, "action": "give" | "take"}   (action defaults to "give")
+##   {"npc": <npc_name>, "props": {<prop>: <value>, ...}}
+##   {"room": <room_id>}
+## Keys prefixed with "_" are engine-internal metadata (e.g. dedupe keys)
+## and are ignored. The engine is the authority: entries with unknown state
+## keys, unknown rooms/NPCs, or malformed shapes are REJECTED and logged,
+## never applied. Returns {"applied": [...], "rejected": [{"change", "reason"}]}.
+func apply_state_changes(changes: Array) -> Dictionary:
+	var applied: Array = []
+	var rejected: Array = []
+	for change in changes:
+		if change is not Dictionary:
+			rejected.append({"change": change, "reason": "not a dictionary"})
+			continue
+		var reason := _validate_change(change)
+		if reason != "":
+			rejected.append({"change": change, "reason": reason})
+			continue
+		_apply_change(change)
+		applied.append(change)
+	for entry in rejected:
+		print("[GameState] REJECTED state change: %s — %s" % [str(entry.change), entry.reason])
+	return {"applied": applied, "rejected": rejected}
+
+
+func _validate_change(change: Dictionary) -> String:
+	var kind := ""
+	for key in CHANGE_KEYS:
+		if change.has(key):
+			if kind != "":
+				return "multiple change types in one entry (has '%s' and '%s')" % [kind, key]
+			kind = key
+	if kind == "":
+		return "unknown state key — must be one of %s" % str(CHANGE_KEYS)
+	match kind:
+		"flag":
+			if str(change.flag).strip_edges() == "":
+				return "empty flag name"
+		"item":
+			if str(change.item).strip_edges() == "":
+				return "empty item id"
+			var act := str(change.get("action", "give")).to_lower()
+			if act != "give" and act != "take":
+				return "item action must be 'give' or 'take', got '%s'" % act
+		"npc":
+			if not is_known_npc(str(change.npc)):
+				return "unknown NPC '%s'" % str(change.npc)
+			if not change.has("props"):
+				return "npc change missing 'props'"
+			if change.props is not Dictionary or change.props.is_empty():
+				return "npc 'props' must be a non-empty dictionary"
+		"room":
+			if not rooms.has(str(change.room)):
+				return "unknown room '%s'" % str(change.room)
+	return ""
+
+
+func _apply_change(change: Dictionary) -> void:
+	match _change_kind(change):
+		"flag":
+			set_flag(str(change.flag), change.get("value", true))
+		"item":
+			if str(change.get("action", "give")).to_lower() == "take":
+				remove_from_inventory(str(change.item))
+			else:
+				add_to_inventory(str(change.item))
+		"npc":
+			var npc_name := str(change.npc)
+			if not npc_states.has(npc_name):
+				npc_states[npc_name] = {}
+			for prop in change.props:
+				npc_states[npc_name][prop] = change.props[prop]
+				npc_state_changed.emit(npc_name, prop, change.props[prop])
+		"room":
+			var target := str(change.room)
+			if target != current_room:
+				current_room = target
+
+
+func _change_kind(change: Dictionary) -> String:
+	for key in CHANGE_KEYS:
+		if change.has(key):
+			return key
+	return ""
+
+
+## An NPC is known when it appears in any room definition or has existing state.
+func is_known_npc(npc_name: String) -> bool:
+	if npc_states.has(npc_name):
+		return true
+	for room_id in rooms:
+		if npc_name in rooms[room_id].get("npcs", []):
+			return true
+	return false
 
 
 func get_serializable_state() -> Dictionary:

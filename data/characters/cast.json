@@ -1,0 +1,38 @@
+{
+  "stranger": {
+    "label": "Mysterious Stranger",
+    "voice": "am_adam",
+    "room": "tavern",
+    "hotspot": "mysterious_stranger",
+    "model": "res://assets/models/mini-dungeon/character-orc.glb",
+    "mood": "secretive",
+    "personality": "Mysterious and quiet. Speaks ONLY in riddles and never gives a straight answer. Hints at old things the town has forgotten."
+  },
+  "innkeeper": {
+    "label": "Innkeeper",
+    "voice": "am_onyx",
+    "room": "tavern",
+    "hotspot": "innkeeper",
+    "model": "res://assets/models/mini-dungeon/character-human.glb",
+    "mood": "cheerful",
+    "personality": "Warm, chatty innkeeper. Knows everyone's business and shares it freely. Fond of his kegs and his regulars."
+  },
+  "merchant": {
+    "label": "Skeleton Merchant",
+    "voice": "am_puck",
+    "room": "village",
+    "hotspot": "merchant_stall",
+    "model": "res://assets/models/graveyard-kit/character-skeleton.glb",
+    "mood": "eager",
+    "personality": "An eager skeleton trader. Everything has a price and he is always closing a deal. Surprisingly charming about it."
+  },
+  "guard": {
+    "label": "Village Guard",
+    "voice": "am_michael",
+    "room": "village",
+    "hotspot": "guard",
+    "model": "res://assets/models/mini-dungeon/character-human.glb",
+    "mood": "bored",
+    "personality": "Bored on duty and easily distracted. Perks up at anything unusual, then drifts off again mid-sentence."
+  }
+}
