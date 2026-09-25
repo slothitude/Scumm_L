@@ -16,9 +16,11 @@ GameConsts="*res://core/constants.gd"
 
 [display]
 
-window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_width=540
+window/size/viewport_height=960
 window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/handheld/orientation="portrait"
 window/title="SCUMM-L"
 
 [input]

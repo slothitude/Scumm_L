@@ -1,3 +1,11 @@
+# SCULMM ENGINE LAW:
+# 1. The engine is the authority — the LLM proposes, the engine validates
+# 2. Audio is the clock — word alignments drive every cut
+# 3. Walkboxes constrain movement — NavigationRegion3D is the law
+# 4. Every verb is an intent — UI emits, never mutates
+# 5. Logic-separate — game state in RefCounted classes
+# 6. The user gates every look — art, characters, cutscenes
+
 ## Main scene orchestrator for SCUMM-L.
 ## Builds UI programmatically, wires signals, handles input → LLM → state update flow.
 ## Uses RoomRenderer for 3D scene with Kenney GLB models.

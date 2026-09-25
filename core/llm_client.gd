@@ -1,5 +1,5 @@
-## HTTP-based LLM client with 3-tier fallback cascade.
-## Tier 1: NVIDIA NIM → Tier 2: LiteLLM proxy → Tier 3: Ollama direct
+## HTTP-based LLM client with 2-tier fallback cascade, then error.
+## Tier 1: Local Qwen brain (Lappy :8488) → Tier 2: OpenRouter free → error
 
 extends Node
 
@@ -28,7 +28,7 @@ func send_prompt(messages: Array) -> void:
 	_is_busy = true
 	_fallback_tier = 0
 	_current_messages = messages
-	request_status.emit("Thinking (NVIDIA NIM)...")
+	request_status.emit("Thinking (Local Brain)...")
 	_send_to_current_tier()
 
 
@@ -46,12 +46,17 @@ func _send_to_current_tier() -> void:
 	if config.api_key != "":
 		headers.append("Authorization: Bearer %s" % config.api_key)
 
-	var body := JSON.stringify({
+	var payload := {
 		"model": config.model,
 		"messages": _current_messages,
 		"stream": false,
 		"temperature": GameConsts.LLM_TEMPERATURE,
-	})
+	}
+	# Top-level merge — extra keys (e.g. chat_template_kwargs) reach llama.cpp
+	for key in config.get("extra_body", {}):
+		payload[key] = config.extra_body[key]
+
+	var body := JSON.stringify(payload)
 
 	var err := _http.request(config.url, headers, HTTPClient.METHOD_POST, body)
 	if err != OK:
@@ -63,21 +68,16 @@ func _get_tier_config() -> Dictionary:
 	match _fallback_tier:
 		0:
 			return {
-				"url": GameConsts.NIM_URL,
-				"model": GameConsts.NIM_MODEL,
-				"api_key": GameConsts.NIM_KEY,
+				"url": GameConsts.BRAIN_URL,
+				"model": GameConsts.BRAIN_MODEL,
+				"api_key": GameConsts.BRAIN_KEY,
+				"extra_body": GameConsts.BRAIN_EXTRA_BODY,
 			}
 		1:
 			return {
-				"url": GameConsts.LITELLM_URL,
-				"model": GameConsts.LITELLM_MODEL,
-				"api_key": GameConsts.LITELLM_KEY,
-			}
-		2:
-			return {
-				"url": GameConsts.OLLAMA_URL,
-				"model": GameConsts.OLLAMA_MODEL,
-				"api_key": GameConsts.OLLAMA_KEY,
+				"url": GameConsts.OPENROUTER_URL,
+				"model": GameConsts.OPENROUTER_MODEL,
+				"api_key": GameConsts.OPENROUTER_KEY,
 			}
 		_:
 			return {"url": "", "model": "", "api_key": ""}
@@ -85,10 +85,10 @@ func _get_tier_config() -> Dictionary:
 
 func _try_fallback() -> void:
 	_fallback_tier += 1
-	if _fallback_tier <= 2:
-		var tier_names := ["NVIDIA NIM", "LiteLLM", "Ollama"]
-		print("[LLM] Falling back to tier %d (%s)" % [_fallback_tier, tier_names[_fallback_tier]])
-		request_status.emit("Trying %s..." % tier_names[_fallback_tier])
+	if _fallback_tier <= 1:
+		var tier_names := ["OpenRouter Free"]
+		print("[LLM] Falling back to tier %d (%s)" % [_fallback_tier, tier_names[_fallback_tier - 1]])
+		request_status.emit("Trying %s..." % tier_names[_fallback_tier - 1])
 		_send_to_current_tier()
 	else:
 		_finish_failure("All LLM endpoints failed")

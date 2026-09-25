@@ -3,22 +3,19 @@
 
 extends Node
 
-# --- LLM Endpoints (3-tier fallback cascade) ---
+# --- LLM Endpoints (2-tier fallback cascade, then error) ---
 
-# Tier 1: NVIDIA NIM (cloud)
-const NIM_URL: String = "https://integrate.api.nvidia.com/v1/chat/completions"
-const NIM_MODEL: String = "minimaxai/minimax-m2.7"
-const NIM_KEY: String = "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"
+# Tier 1: Local Qwen brain (llama.cpp on Lappy, via Tailscale) — ~20.6 tok/s
+const BRAIN_URL: String = "http://100.123.86.14:8488/v1/chat/completions"
+const BRAIN_MODEL: String = "Qwen_Qwen3.6-35B-A3B-Q4_K_M.gguf"
+const BRAIN_KEY: String = ""
+# Qwen3.6 is a thinking model — disable thinking so replies are raw JSON.
+const BRAIN_EXTRA_BODY: Dictionary = {"chat_template_kwargs": {"enable_thinking": false}}
 
-# Tier 2: LiteLLM proxy on Lappy
-const LITELLM_URL: String = "http://192.168.0.33:4000/v1/chat/completions"
-const LITELLM_MODEL: String = "qwen3"
-const LITELLM_KEY: String = "sk-litellm-b15241627ba17201797f1446b25d82a9"
-
-# Tier 3: Ollama direct on Lappy
-const OLLAMA_URL: String = "http://192.168.0.33:11434/v1/chat/completions"
-const OLLAMA_MODEL: String = "qwen3"
-const OLLAMA_KEY: String = "ollama"
+# Tier 2: OpenRouter free tier (LiteLLM alias on Lappy, via Tailscale)
+const OPENROUTER_URL: String = "http://100.123.86.14:4000/v1/chat/completions"
+const OPENROUTER_MODEL: String = "openrouter/free"
+const OPENROUTER_KEY: String = "sk-litellm-b15241627ba17201797f1446b25d82a9"
 
 # --- LLM Settings ---
 const LLM_TIMEOUT: float = 120.0
